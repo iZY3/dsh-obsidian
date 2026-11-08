@@ -1,0 +1,88 @@
+﻿{
+    "title":  {
+                  "en":  "Obsidian Studio Plugin Market",
+                  "zh":  "Obsidian 笔记工作台插件源"
+              },
+    "format":  1,
+    "description":  {
+                        "en":  "Official plugin market index for dsh-obsidian-studio",
+                        "zh":  "dsh-obsidian-studio 插件市场订阅源"
+                    },
+    "plugins":  [
+                    {
+                        "description":  {
+                                            "en":  "Connects to local Obsidian vaults with a sidebar entry, vault browser, markdown note viewer/editor, and side-by-side AI conversation.",
+                                            "zh":  "连接本地 Obsidian 笔记库，在侧栏提供 Obsidian 入口，支持查看现有库并在阅读与编辑笔记的同时与 AI 进行对话。"
+                                        },
+                        "metadata":  {
+                                         "labels":  [
+                                                        "obsidian",
+                                                        "webui"
+                                                    ],
+                                         "category":  "productivity",
+                                         "sortKeys":  {
+
+                                                      },
+                                         "keywords":  [
+                                                          "obsidian",
+                                                          "markdown",
+                                                          "notes",
+                                                          "knowledge-base",
+                                                          "dsh-plugin"
+                                                      ]
+                                     },
+                        "versions":  [
+                                         {
+                                             "publishTimestamp":  1794201136,
+                                             "source":  {
+                                                            "url":  "https://github.com/iZY3/dsh-obsidian.git",
+                                                            "commit":  "eb18b17b6ea6c215194526cf437426e6a5a3c07e",
+                                                            "type":  "git"
+                                                        },
+                                             "engines":  {
+                                                             "dsh":  "\u003e=0.2.0-0 \u003c0.3.0-0"
+                                                         },
+                                             "version":  "1.0.0"
+                                         }
+                                     ],
+                        "icon":  "./icon.svg",
+                        "name":  "dsh-obsidian-studio",
+                        "homepage":  "https://github.com/iZY3/dsh-obsidian#readme",
+                        "author":  "iZY3",
+                        "repository":  {
+                                           "url":  "https://github.com/iZY3/dsh-obsidian"
+                                       },
+                        "title":  {
+                                      "en":  "Obsidian vault workspace",
+                                      "zh":  "Obsidian 笔记工作台"
+                                  }
+                    }
+                ],
+    "metadata":  {
+                     "categories":  {
+                                        "productivity":  {
+                                                             "title":  {
+                                                                           "en":  "Productivity \u0026 Notes",
+                                                                           "zh":  "效率与笔记"
+                                                                       }
+                                                         }
+                                    },
+                     "labels":  {
+                                    "obsidian":  {
+                                                     "title":  {
+                                                                   "en":  "Obsidian",
+                                                                   "zh":  "Obsidian"
+                                                               }
+                                                 },
+                                    "webui":  {
+                                                  "title":  {
+                                                                "en":  "Web UI",
+                                                                "zh":  "可视化界面"
+                                                            }
+                                              }
+                                },
+                     "sortKeys":  {
+
+                                  }
+                 }
+}
