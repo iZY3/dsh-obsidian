@@ -1,8 +1,20 @@
 {
-  "name": "@local/dsh-obsidian",
+  "name": "dsh-obsidian-studio",
   "version": "1.0.0",
-  "description": "Connect local Obsidian vaults to browse notes and chat with AI side-by-side.",
+  "description": "Connect local Obsidian vaults to DeepSeek Harness with a sidebar entry, vault browser, markdown note viewer/editor, and side-by-side AI conversation.",
   "license": "MIT",
+  "author": "iZY3",
+  "homepage": "https://github.com/iZY3/dsh-obsidian#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/iZY3/dsh-obsidian.git"
+  },
+  "bugs": {
+    "url": "https://github.com/iZY3/dsh-obsidian/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "keywords": [
     "deepseek",
     "deepseek-harness",
@@ -12,8 +24,11 @@
     "markdown",
     "knowledge-base"
   ],
-  "private": true,
+  "engines": {
+    "dsh": ">=0.2.0-0 <0.3.0-0"
+  },
   "type": "module",
+  "main": "./index.js",
   "icon": "./icon.svg",
   "exports": {
     ".": "./index.js",

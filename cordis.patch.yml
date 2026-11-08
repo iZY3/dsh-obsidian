@@ -1,5 +1,5 @@
 - insert:
-    - id: dsh-obsidian
-      name: '@local/dsh-obsidian'
+    - id: dsh-obsidian-studio
+      name: 'dsh-obsidian-studio'
       config:
         customVaults: []

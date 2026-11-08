@@ -1,5 +1,5 @@
 window.__ModuleLoader__.load({
-  id: '@local/dsh-obsidian',
+  id: 'dsh-obsidian-studio',
   factory(require) {
     const React = require('react');
     const h = React.createElement;
@@ -127,7 +127,7 @@ window.__ModuleLoader__.load({
       },
     };
 
-    const STYLE_TAG_ID = '@local/dsh-obsidian/styles';
+    const STYLE_TAG_ID = 'dsh-obsidian-studio/styles';
     const CSS_TEXT = `
       .dshObsRoot {
         box-sizing: border-box;
@@ -715,7 +715,7 @@ window.__ModuleLoader__.load({
       let styleEl = document.querySelector(`style[data-plugin-css="${STYLE_TAG_ID}"]`);
       if (!styleEl) {
         styleEl = document.createElement('style');
-        styleEl.dataset.plugin = '@local/dsh-obsidian';
+        styleEl.dataset.plugin = 'dsh-obsidian-studio';
         styleEl.dataset.pluginCss = STYLE_TAG_ID;
         styleEl.textContent = CSS_TEXT;
         document.head.appendChild(styleEl);

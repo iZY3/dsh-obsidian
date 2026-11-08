@@ -1,4 +1,4 @@
-# dsh-obsidian (`@local/dsh-obsidian`)
+# dsh-obsidian-studio
 
 **Obsidian Vault Workspace Plugin for DeepSeek Harness (DSH)**  
 **DeepSeek Harness 的 Obsidian 笔记工作台插件**
@@ -51,20 +51,30 @@
 
 ## 🚀 安装方式 (Installation)
 
-### 方式一：在 DeepSeek Harness 对话中直接安装
-克隆本仓库到本地后，在 DSH 对话中告诉 AI：
-> 安装本地插件目录 `<克隆后的仓库绝对路径>`
+### 方式一：通过包名或 GitHub 地址直接安装（推荐）
+在 DeepSeek Harness 左侧栏打开 **插件 (Plugins)** -> 点击右上角 **添加插件 (Add plugin)**，输入以下任一地址即可一键安装：
+- **包名（发布至 npm 后）**：`dsh-obsidian-studio`
+- **GitHub 简写**：`github:iZY3/dsh-obsidian`
+- **Git 仓库地址**：`https://github.com/iZY3/dsh-obsidian.git`
 
-或由 AI 调用 `plugin_manager` 工具：
+也可以直接在 DSH 对话框中让 AI 安装：
+> 帮我安装插件 `dsh-obsidian-studio`（或 `github:iZY3/dsh-obsidian`）
+
+### 方式二：通过 DSH 插件市场（Discover）搜索安装
+在 DSH **插件 -> 发现 (Discover)** 页面中添加市场索引源：
+```text
+https://raw.githubusercontent.com/iZY3/dsh-obsidian/main/market-index.json
+```
+即可在插件商店中直接搜索 `obsidian` 或 `dsh-obsidian-studio` 并点击安装。
+
+### 方式三：本地目录安装
+克隆本仓库到本地后，在 DSH 对话中由 AI 调用 `plugin_manager` 工具：
 ```json
 {
   "action": "install_bundle",
   "target": "/path/to/Obsidian-plugin"
 }
 ```
-
-### 方式二：在 DSH 插件管理器中添加
-打开 DeepSeek Harness **插件管理 (Plugins)** 页面，选择从本地目录或 Git/包地址安装本仓库并启用。
 
 ---
 
