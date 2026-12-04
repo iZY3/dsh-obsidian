@@ -78,7 +78,13 @@ jobs:
       - name: Dry run
         if: inputs.dry-run == true
         shell: bash
-        run: npm publish --access public --dry-run
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if npm view "dsh-obsidian-studio@$version" version >/dev/null 2>&1; then
+            echo "::notice::dsh-obsidian-studio@$version is already published — dry run skipped. Bump package.json first to rehearse a new release."
+          else
+            npm publish --access public --dry-run
+          fi
 
       - name: Verify the published version
         if: inputs.dry-run != true
