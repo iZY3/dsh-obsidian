@@ -33,11 +33,9 @@
                                      },
                         "versions":  [
                                          {
-                                             "publishTimestamp":  1796433677,
+                                             "publishTimestamp":  1796405818,
                                              "source":  {
-                                                            "url":  "https://github.com/iZY3/dsh-obsidian.git",
-                                                            "commit":  "af6a4a70933ce92ab7f79764f9fec2a06e07e100",
-                                                            "type":  "git"
+                                                            "type":  "npm"
                                                         },
                                              "engines":  {
                                                              "dsh":  "\u003e=0.2.0-0 \u003c0.3.0-0"
