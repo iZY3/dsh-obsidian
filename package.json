@@ -28,6 +28,9 @@
     "dsh": ">=0.2.0-0 <0.3.0-0"
   },
   "type": "module",
+  "scripts": {
+    "test": "node --test test/host.test.js test/client.test.js"
+  },
   "main": "./index.js",
   "icon": "./icon.svg",
   "exports": {

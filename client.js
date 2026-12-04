@@ -67,6 +67,16 @@ window.__ModuleLoader__.load({
         'studio.sessionError': 'AI \u4f1a\u8bdd\u8fde\u63a5\u5931\u8d25\uff1a{message}',
         'studio.retrySession': '\u91cd\u8bd5\u8fde\u63a5',
         'studio.emptyTree': '\u8be5\u5e93\u6682\u65e0 Markdown \u7b14\u8bb0',
+        'studio.leaveTitle': '保存当前笔记的修改？',
+        'studio.leaveDescription': '当前笔记有未保存的修改。请选择保存后继续、放弃修改或取消。',
+        'studio.saveAndContinue': '保存后继续',
+        'studio.discardChanges': '放弃修改',
+        'studio.cancel': '取消',
+        'studio.contextSyncing': '正在同步 AI 上下文…',
+        'studio.contextSyncError': 'AI 上下文同步失败',
+        'studio.sessionNotReady': '请等待当前库的 AI 会话连接完成。',
+        'studio.noteMismatch': '笔记与当前库不匹配，请重新打开笔记。',
+        'studio.changedWhileOpening': '读取期间当前草稿已修改，已保留草稿。请保存后重新打开目标笔记。',
       },
       en: {
         'sidebar.label': 'Obsidian',
@@ -124,11 +134,42 @@ window.__ModuleLoader__.load({
         'studio.sessionError': 'AI session connection failed: {message}',
         'studio.retrySession': 'Retry connection',
         'studio.emptyTree': 'No Markdown notes in this vault yet',
+        'studio.leaveTitle': 'Save changes to this note?',
+        'studio.leaveDescription': 'This note has unsaved changes. Save before continuing, discard the changes, or cancel.',
+        'studio.saveAndContinue': 'Save and continue',
+        'studio.discardChanges': 'Discard changes',
+        'studio.cancel': 'Cancel',
+        'studio.contextSyncing': 'Syncing AI context…',
+        'studio.contextSyncError': 'AI context sync failed',
+        'studio.sessionNotReady': 'Wait for the current vault’s AI session to connect.',
+        'studio.noteMismatch': 'This note does not belong to the selected vault. Please reopen it.',
+        'studio.changedWhileOpening': 'The draft changed while loading. Your draft was kept; save it before opening the other note.',
       },
     };
 
     const STYLE_TAG_ID = 'dsh-obsidian-studio/styles';
     const CSS_TEXT = `
+      .dshObsDialogBackdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 10000;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        background: rgba(0, 0, 0, .4);
+      }
+      .dshObsDialog {
+        width: min(440px, 100%);
+        padding: 24px;
+        border-radius: 12px;
+        background: var(--dsw-alias-background-primary, #fff);
+        color: var(--dsw-alias-label-primary, #222);
+        box-shadow: 0 12px 48px rgba(0, 0, 0, .24);
+      }
+      .dshObsDialog h2 { margin: 0 0 12px; font-size: 18px; }
+      .dshObsDialog p { margin: 0 0 20px; font-size: 13px; line-height: 1.6; }
+      .dshObsDialogActions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
       .dshObsRoot {
         box-sizing: border-box;
         width: 100%;
@@ -1107,6 +1148,57 @@ window.__ModuleLoader__.load({
     /**
      * Main panel component registered at `main` (`key: 'obsidian'`).
      */
+    function UnsavedChangesDialog({ t, saving, error, onChoice }) {
+      const dialogRef = useRef(null);
+      useEffect(() => {
+        const previousFocus = typeof document === 'undefined' ? null : document.activeElement;
+        dialogRef.current?.querySelector('[data-cancel]')?.focus();
+        return () => previousFocus?.focus?.();
+      }, []);
+      return h(
+        'div',
+        { className: 'dshObsDialogBackdrop' },
+        h(
+          'div',
+          {
+            className: 'dshObsDialog',
+            ref: dialogRef,
+            role: 'dialog',
+            'aria-modal': true,
+            'aria-labelledby': 'dshObsLeaveTitle',
+            'aria-describedby': 'dshObsLeaveDescription',
+            'aria-busy': saving,
+            onKeyDown: (event) => {
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                if (!saving) onChoice('cancel');
+              }
+              if (event.key === 'Tab') {
+                const buttons = [...event.currentTarget.querySelectorAll('button:not(:disabled)')];
+                const first = buttons[0];
+                const last = buttons[buttons.length - 1];
+                const focused = typeof document === 'undefined' ? null : document.activeElement;
+                if (!first || (event.shiftKey ? focused === first : focused === last)) {
+                  event.preventDefault();
+                  (event.shiftKey ? last : first)?.focus();
+                }
+              }
+            },
+          },
+          h('h2', { id: 'dshObsLeaveTitle' }, t('studio.leaveTitle')),
+          h('p', { id: 'dshObsLeaveDescription' }, t('studio.leaveDescription')),
+          error && h('p', { role: 'alert' }, error),
+          h(
+            'div',
+            { className: 'dshObsDialogActions' },
+            h('button', { type: 'button', className: 'dshObsBtn', disabled: saving, onClick: () => onChoice('cancel'), 'data-cancel': true }, t('studio.cancel')),
+            h('button', { type: 'button', className: 'dshObsBtn', disabled: saving, onClick: () => onChoice('discard') }, t('studio.discardChanges')),
+            h('button', { type: 'button', className: 'dshObsBtn dshObsBtnPrimary', disabled: saving, onClick: () => onChoice('save') }, t(saving ? 'studio.saving' : 'studio.saveAndContinue'))
+          )
+        )
+      );
+    }
+
     function ObsidianMainPanel(props) {
       const {
         t,
@@ -1114,6 +1206,7 @@ window.__ModuleLoader__.load({
         pickDirectory,
         ensureVaultSession,
         createNewVaultSession,
+        retainSession,
         openSessionInMain,
         useWorkspaces,
         useSessions,
@@ -1153,181 +1246,360 @@ window.__ModuleLoader__.load({
       const [sessionConnecting, setSessionConnecting] = useState(false);
       const [sessionError, setSessionError] = useState(null);
 
+      const [sessionVaultPath, setSessionVaultPath] = useState(null);
+      const [pendingLeave, setPendingLeave] = useState(false);
+      const [contextState, setContextState] = useState('pending');
+      const [noteBusy, setNoteBusy] = useState(false);
       const lastSeenRevRef = useRef(0);
+      const mountedRef = useRef(true);
+      const requestsRef = useRef({ vault: 0, note: 0, list: 0, session: 0, search: 0, edit: 0, navigation: 0, vaultList: 0 });
+      const saveTaskRef = useRef(null);
+      const mutationRef = useRef(false);
+      const leaveRef = useRef(null);
+      const contextRef = useRef({ queue: Promise.resolve(), timer: null, desired: null, ack: null });
+      // Read current state after every await, including edits made before React commits a render.
+      const liveRef = useRef(null);
+      liveRef.current = { selectedVault, activeNote, draftContent, selectedText, activeSessionId, sessionVaultPath, sessionRef, flatNotes };
 
       const workspacesSnap = useWorkspaces ? useWorkspaces((s) => s) : null;
       const sessionsSnap = useSessions ? useSessions((s) => s) : null;
+      const reportError = useCallback((err) => {
+        if (mountedRef.current) setErrorMsg(err instanceof Error ? err.message : String(err));
+      }, []);
+      const vaultIsCurrent = useCallback((vaultPath, epoch) =>
+        mountedRef.current && requestsRef.current.vault === epoch && liveRef.current.selectedVault?.path === vaultPath, []);
+
+      useEffect(() => {
+        mountedRef.current = true;
+        const beforeUnload = (event) => {
+          const current = liveRef.current;
+          if (current.activeNote && current.draftContent !== current.activeNote.content) {
+            event.preventDefault();
+            event.returnValue = '';
+          }
+        };
+        window.addEventListener('beforeunload', beforeUnload);
+        return () => {
+          mountedRef.current = false;
+          for (const key of Object.keys(requestsRef.current)) requestsRef.current[key]++;
+          window.removeEventListener('beforeunload', beforeUnload);
+          leaveRef.current?.resolve(false);
+          leaveRef.current = null;
+        };
+      }, []);
+
+      const acceptNote = useCallback((note) => {
+        Object.assign(liveRef.current, { activeNote: note, draftContent: note?.content || '', selectedText: '' });
+        setActiveNote(note);
+        setDraftContent(note?.content || '');
+        setSelectedText('');
+        const parts = (note?.path || '').split('/');
+        if (parts.length > 1) {
+          setExpandedFolders((prev) => {
+            const next = new Set(prev);
+            let prefix = '';
+            for (let i = 0; i < parts.length - 1; i++) {
+              prefix = prefix ? `${prefix}/${parts[i]}` : parts[i];
+              next.add(prefix);
+            }
+            return next;
+          });
+        }
+      }, []);
 
       const loadVaults = useCallback(async () => {
+        const request = ++requestsRef.current.vaultList;
+        const current = () => mountedRef.current && request === requestsRef.current.vaultList;
         setLoadingVaults(true);
         setErrorMsg(null);
         try {
           const data = await callHost('vaults.list', {});
-          setVaults(Array.isArray(data?.vaults) ? data.vaults : []);
-          if (typeof data?.revision === 'number') {
-            lastSeenRevRef.current = data.revision;
-          }
+          if (current()) setVaults(Array.isArray(data?.vaults) ? data.vaults : []);
         } catch (err) {
-          setErrorMsg(err instanceof Error ? err.message : String(err));
+          if (current()) reportError(err);
         } finally {
-          setLoadingVaults(false);
+          if (current()) setLoadingVaults(false);
         }
-      }, [callHost]);
+      }, [callHost, reportError]);
+      useEffect(() => { loadVaults(); }, [loadVaults]);
 
-      useEffect(() => {
-        loadVaults();
-      }, [loadVaults]);
-
-      const loadVaultNotes = useCallback(
-        async (vaultPath, autoSelectFirst = false) => {
-          try {
-            const data = await callHost('notes.list', { vaultPath });
-            const tree = Array.isArray(data?.tree) ? data.tree : [];
-            const notes = Array.isArray(data?.notes) ? data.notes : [];
-            setNoteTree(tree);
-            setFlatNotes(notes);
-            if (typeof data?.revision === 'number') {
-              lastSeenRevRef.current = data.revision;
-            }
-            if (autoSelectFirst && notes.length > 0) {
-              const first = notes[0];
-              const noteData = await callHost('notes.read', { vaultPath, notePath: first.path });
-              setActiveNote(noteData);
-              setDraftContent(noteData.content || '');
-            }
-          } catch (err) {
-            setErrorMsg(err instanceof Error ? err.message : String(err));
+      const loadVaultNotes = useCallback(async (vaultPath, autoSelectFirst = false) => {
+        const epoch = requestsRef.current.vault;
+        const request = ++requestsRef.current.list;
+        const noteRequest = autoSelectFirst ? ++requestsRef.current.note : requestsRef.current.note;
+        const edit = requestsRef.current.edit;
+        const current = () => vaultIsCurrent(vaultPath, epoch) && request === requestsRef.current.list;
+        try {
+          const data = await callHost('notes.list', { vaultPath });
+          if (!current()) return null;
+          const notes = Array.isArray(data?.notes) ? data.notes : [];
+          setNoteTree(Array.isArray(data?.tree) ? data.tree : []);
+          liveRef.current.flatNotes = notes;
+          setFlatNotes(notes);
+          if (typeof data?.revision === 'number') lastSeenRevRef.current = Math.max(lastSeenRevRef.current, data.revision);
+          if (autoSelectFirst && notes.length && noteRequest === requestsRef.current.note && edit === requestsRef.current.edit) {
+            const note = await callHost('notes.read', { vaultPath, notePath: notes[0].path });
+            if (current() && noteRequest === requestsRef.current.note && edit === requestsRef.current.edit) acceptNote(note);
           }
-        },
-        [callHost]
-      );
-
-      const openNote = useCallback(
-        async (vaultPath, notePath) => {
-          try {
-            setErrorMsg(null);
-            const noteData = await callHost('notes.read', { vaultPath, notePath });
-            setActiveNote(noteData);
-            setDraftContent(noteData.content || '');
-            setSelectedText('');
-            // Expand parent folders
-            const parts = (noteData.path || '').split('/');
-            if (parts.length > 1) {
-              setExpandedFolders((prev) => {
-                const next = new Set(prev);
-                let prefix = '';
-                for (let i = 0; i < parts.length - 1; i++) {
-                  prefix = prefix ? `${prefix}/${parts[i]}` : parts[i];
-                  next.add(prefix);
-                }
-                return next;
-              });
-            }
-          } catch (err) {
-            setErrorMsg(err instanceof Error ? err.message : String(err));
-          }
-        },
-        [callHost]
-      );
-
-      // Sync active vault + note + selection to Host so AI system prompt has live context
-      useEffect(() => {
-        if (!selectedVault) {
-          callHost('context.sync', { vaultPath: null }).catch(() => {});
-          return;
+          return data;
+        } catch (err) {
+          if (current()) reportError(err);
+          return null;
         }
-        callHost('context.sync', {
-          sessionId: activeSessionId,
-          vaultPath: selectedVault.path,
-          vaultName: selectedVault.name,
-          notePath: activeNote?.path || null,
-          noteTitle: activeNote?.title || null,
-          noteContent: activeNote?.content || '',
-          selectedText,
-        }).catch(() => {});
-      }, [callHost, selectedVault, activeSessionId, activeNote, selectedText]);
+      }, [callHost, vaultIsCurrent, acceptNote, reportError]);
 
-      // Poll Host status every 2.5s while in studio so AI tool writes (`obsidian_notes`) auto-refresh UI
-      useEffect(() => {
-        if (!selectedVault) return undefined;
-        const timer = setInterval(async () => {
+      const handleSaveNote = useCallback(() => {
+        if (saveTaskRef.current) return saveTaskRef.current;
+        if (mutationRef.current) return Promise.resolve(false);
+        const { selectedVault: vault, activeNote: note, draftContent: content } = liveRef.current;
+        if (!vault || !note || note.vaultPath !== vault.path) {
+          reportError(t('studio.noteMismatch'));
+          return Promise.resolve(false);
+        }
+        const epoch = requestsRef.current.vault;
+        const request = ++requestsRef.current.note;
+        const current = () => vaultIsCurrent(note.vaultPath, epoch) && request === requestsRef.current.note && liveRef.current.activeNote?.path === note.path;
+        setSaving(true);
+        setErrorMsg(null);
+        const task = (async () => {
           try {
-            const status = await callHost('status.poll', {});
-            if (typeof status?.revision === 'number' && status.revision > lastSeenRevRef.current) {
-              lastSeenRevRef.current = status.revision;
-              await loadVaultNotes(selectedVault.path, false);
-              if (activeNote?.path) {
-                const refreshed = await callHost('notes.read', {
-                  vaultPath: selectedVault.path,
-                  notePath: activeNote.path,
-                }).catch(() => null);
-                if (refreshed) {
-                  setActiveNote(refreshed);
-                  setDraftContent((prev) => (prev === activeNote.content ? refreshed.content : prev));
-                }
-              }
+            const saved = await callHost('notes.write', { vaultPath: note.vaultPath, notePath: note.path, content, mode: 'overwrite' });
+            if (!current()) return false;
+            liveRef.current.activeNote = saved;
+            setActiveNote(saved);
+            if (liveRef.current.draftContent === content) {
+              liveRef.current.draftContent = saved.content || '';
+              setDraftContent(saved.content || '');
             }
-          } catch {
-            // ignore poll error
-          }
-        }, 2500);
-        return () => clearInterval(timer);
-      }, [callHost, selectedVault, activeNote, loadVaultNotes]);
-
-      // Connect and retain a DSH Session for the selected vault
-      const connectVaultAiSession = useCallback(
-        async (vault) => {
-          if (!vault || !vault.exists) return;
-          setSessionConnecting(true);
-          setSessionError(null);
-          try {
-            const sid = await ensureVaultSession(vault.path);
-            setActiveSessionId(sid);
+            await loadVaultNotes(note.vaultPath, false);
+            return current();
           } catch (err) {
-            setSessionError(err instanceof Error ? err.message : String(err));
+            if (current()) reportError(err);
+            return false;
           } finally {
-            setSessionConnecting(false);
+            saveTaskRef.current = null;
+            if (mountedRef.current) setSaving(false);
           }
-        },
-        [ensureVaultSession]
-      );
+        })();
+        saveTaskRef.current = task;
+        return task;
+      }, [callHost, loadVaultNotes, vaultIsCurrent, reportError, t]);
 
-      // Retain sessionRef whenever activeSessionId changes
-      useEffect(() => {
-        if (!activeSessionId || !props.retainSession) {
-          setSessionRef(null);
-          return undefined;
+      const requestLeave = useCallback(async (action) => {
+        if (!mountedRef.current || leaveRef.current || mutationRef.current) return false;
+        const navigation = ++requestsRef.current.navigation;
+        if (saveTaskRef.current && !await saveTaskRef.current) return false;
+        if (!mountedRef.current || navigation !== requestsRef.current.navigation) return false;
+        const current = liveRef.current;
+        if (!current.activeNote || current.draftContent === current.activeNote.content) {
+          await action();
+          return true;
         }
+        return new Promise((resolve) => {
+          leaveRef.current = { action, resolve };
+          setPendingLeave(true);
+        });
+      }, []);
+
+      const handleLeaveChoice = useCallback(async (choice) => {
+        const pending = leaveRef.current;
+        if (!pending || saveTaskRef.current) return;
+        if (choice === 'save') {
+          if (!await handleSaveNote()) return;
+          const current = liveRef.current;
+          if (current.activeNote && current.draftContent !== current.activeNote.content) return;
+        }
+        if (!mountedRef.current || leaveRef.current !== pending) return;
+        leaveRef.current = null;
+        setPendingLeave(false);
+        if (choice === 'cancel') { pending.resolve(false); return; }
+        try {
+          await pending.action();
+          pending.resolve(true);
+        } catch (err) {
+          reportError(err);
+          pending.resolve(false);
+        }
+      }, [handleSaveNote, reportError]);
+
+      const openNote = useCallback((vaultPath, notePath) => requestLeave(async () => {
+        if (liveRef.current.selectedVault?.path !== vaultPath) return;
+        const epoch = requestsRef.current.vault;
+        const request = ++requestsRef.current.note;
+        const edit = requestsRef.current.edit;
+        const current = () => vaultIsCurrent(vaultPath, epoch) && request === requestsRef.current.note;
+        try {
+          setErrorMsg(null);
+          const note = await callHost('notes.read', { vaultPath, notePath });
+          if (!current()) return;
+          if (edit !== requestsRef.current.edit) { reportError(t('studio.changedWhileOpening')); return; }
+          acceptNote(note);
+        } catch (err) { if (current()) reportError(err); }
+      }), [requestLeave, callHost, acceptNote, vaultIsCurrent, reportError, t]);
+
+      const activateSession = useCallback((sessionId, vaultPath) => {
+        Object.assign(liveRef.current, { activeSessionId: sessionId, sessionVaultPath: vaultPath, sessionRef: null });
+        setActiveSessionId(sessionId);
+        setSessionVaultPath(vaultPath);
+        setSessionRef(null);
+      }, []);
+      const connectVaultAiSession = useCallback(async (vault, createNew = false) => {
+        if (!vault?.exists || liveRef.current.selectedVault?.path !== vault.path) return;
+        const epoch = requestsRef.current.vault;
+        const request = ++requestsRef.current.session;
+        const current = () => vaultIsCurrent(vault.path, epoch) && request === requestsRef.current.session;
+        activateSession(null, null);
+        setSessionConnecting(true);
+        setSessionError(null);
+        try {
+          const sid = await (createNew ? createNewVaultSession(vault.path) : ensureVaultSession(vault.path));
+          if (current()) activateSession(sid, vault.path);
+        } catch (err) {
+          if (current()) setSessionError(err instanceof Error ? err.message : String(err));
+        } finally {
+          if (current()) setSessionConnecting(false);
+        }
+      }, [activateSession, ensureVaultSession, createNewVaultSession, vaultIsCurrent]);
+
+      useEffect(() => {
+        if (!activeSessionId || !retainSession) return undefined;
         let ref;
         try {
-          ref = props.retainSession(activeSessionId);
+          ref = retainSession(activeSessionId);
+          liveRef.current.sessionRef = ref;
           setSessionRef(ref);
         } catch (err) {
           setSessionError(err instanceof Error ? err.message : String(err));
-          return undefined;
         }
-        return () => {
-          try {
-            ref?.release?.();
-          } catch {
-            // ignore
-          }
-        };
-      }, [activeSessionId, props]);
+        return () => { ref?.release?.(); };
+      }, [activeSessionId, retainSession]);
 
-      const handleSelectVault = useCallback(
-        async (vault) => {
-          if (!vault.exists) return;
+      const handleSelectVault = useCallback((vault) => {
+        if (!vault?.exists || liveRef.current.selectedVault?.path === vault.path) return Promise.resolve(false);
+        return requestLeave(async () => {
+          for (const key of ['vault', 'note', 'list', 'search', 'session']) requestsRef.current[key]++;
+          liveRef.current.selectedVault = vault;
           setSelectedVault(vault);
-          setActiveNote(null);
-          setDraftContent('');
+          acceptNote(null);
+          activateSession(null, null);
+          setSessionConnecting(true);
+          setSessionError(null);
+          lastSeenRevRef.current = 0;
           setSearchQuery('');
           setSearchResults(null);
-          await loadVaultNotes(vault.path, true);
-          await connectVaultAiSession(vault);
-        },
-        [loadVaultNotes, connectVaultAiSession]
-      );
+          setExpandedFolders(new Set());
+          setCreatingNote(false);
+          setNewNoteName('');
+          await Promise.all([loadVaultNotes(vault.path, true), connectVaultAiSession(vault)]);
+        });
+      }, [requestLeave, acceptNote, activateSession, loadVaultNotes, connectVaultAiSession]);
+      const handleBackToVaults = useCallback(() => requestLeave(() => {
+        for (const key of ['vault', 'note', 'list', 'search', 'session']) requestsRef.current[key]++;
+        liveRef.current.selectedVault = null;
+        setSelectedVault(null);
+        acceptNote(null);
+        activateSession(null, null);
+      }), [requestLeave, acceptNote, activateSession]);
+
+      // Serialize context snapshots and session-specific cleanup through the same queue.
+      const contextMatches = (a, b) => a === b || Boolean(a && b && Object.keys(a).every((key) => a[key] === b[key]));
+      const getContextPayload = useCallback(() => {
+        const current = liveRef.current;
+        const vault = current.selectedVault;
+        const note = current.activeNote;
+        if (!vault || !current.activeSessionId || current.sessionVaultPath !== vault.path || (note && note.vaultPath !== vault.path)) return null;
+        return {
+          sessionId: current.activeSessionId, vaultPath: vault.path, vaultName: vault.name,
+          notePath: note?.path || null, noteTitle: note?.title || null,
+          noteContent: note ? current.draftContent : '', selectedText: current.selectedText,
+        };
+      }, []);
+      const refreshDesiredContext = useCallback(() => {
+        const state = contextRef.current;
+        const payload = getContextPayload();
+        if (!contextMatches(state.desired, payload)) {
+          clearTimeout(state.timer);
+          state.timer = null;
+          state.desired = payload;
+          state.ack = null;
+          if (mountedRef.current) setContextState('pending');
+        }
+        return state.desired;
+      }, [getContextPayload]);
+      const enqueueContext = useCallback((payload, clear = false) => {
+        const state = contextRef.current;
+        const task = state.queue.catch(() => {}).then(async () => {
+          if (!clear && (!mountedRef.current || state.desired !== payload)) return false;
+          if (!clear && contextMatches(state.ack, payload)) return true;
+          await callHost('context.sync', payload);
+          if (!clear && mountedRef.current && state.desired === payload) {
+            state.ack = payload;
+            setContextState('synced');
+          }
+          return true;
+        });
+        state.queue = task.catch(() => {});
+        return task;
+      }, [callHost]);
+      useEffect(() => {
+        if (!activeSessionId) return undefined;
+        return () => {
+          const state = contextRef.current;
+          clearTimeout(state.timer);
+          state.timer = null;
+          state.desired = null;
+          state.ack = null;
+          enqueueContext({ sessionId: activeSessionId, vaultPath: null }, true).catch(() => {});
+        };
+      }, [activeSessionId, enqueueContext]);
+      useEffect(() => {
+        const payload = refreshDesiredContext();
+        if (!payload) return undefined;
+        const timer = setTimeout(() => {
+          enqueueContext(payload).catch((err) => {
+            if (mountedRef.current && contextRef.current.desired === payload) {
+              setContextState('error');
+              reportError(err);
+            }
+          });
+        }, 250);
+        contextRef.current.timer = timer;
+        return () => clearTimeout(timer);
+      }, [selectedVault, activeNote, activeSessionId, sessionVaultPath, draftContent, selectedText, refreshDesiredContext, enqueueContext, reportError]);
+
+      // Each poll is tied to the note that was active before its first request.
+      useEffect(() => {
+        if (!selectedVault) return undefined;
+        let stopped = false;
+        let polling = false;
+        const epoch = requestsRef.current.vault;
+        const timer = setInterval(async () => {
+          if (polling || saveTaskRef.current || mutationRef.current) return;
+          polling = true;
+          const note = liveRef.current.activeNote;
+          const noteRequest = requestsRef.current.note;
+          try {
+            const status = await callHost('status.poll', {});
+            if (stopped || !vaultIsCurrent(selectedVault.path, epoch)) return;
+            if (typeof status?.revision === 'number' && status.revision > lastSeenRevRef.current) {
+              await loadVaultNotes(selectedVault.path, false);
+              if (note?.path && noteRequest === requestsRef.current.note) {
+                const refreshed = await callHost('notes.read', { vaultPath: selectedVault.path, notePath: note.path });
+                const current = liveRef.current;
+                if (stopped || !vaultIsCurrent(selectedVault.path, epoch) || noteRequest !== requestsRef.current.note || current.activeNote?.path !== note.path) return;
+                const draft = current.draftContent === current.activeNote.content ? refreshed.content : current.draftContent;
+                current.activeNote = refreshed;
+                current.draftContent = draft;
+                setActiveNote(refreshed);
+                setDraftContent(draft);
+              }
+            }
+          } catch {
+            // Retry on the next interval; never install a failed or obsolete response.
+          } finally { polling = false; }
+        }, 2500);
+        return () => { stopped = true; clearInterval(timer); };
+      }, [callHost, selectedVault, loadVaultNotes, vaultIsCurrent]);
 
       const handlePickFolder = useCallback(async () => {
         try {
@@ -1370,100 +1642,87 @@ window.__ModuleLoader__.load({
         [callHost]
       );
 
-      const handleSaveNote = useCallback(async () => {
-        if (!selectedVault || !activeNote) return;
-        setSaving(true);
-        setErrorMsg(null);
-        try {
-          const saved = await callHost('notes.write', {
-            vaultPath: selectedVault.path,
-            notePath: activeNote.path,
-            content: draftContent,
-            mode: 'overwrite',
-          });
-          setActiveNote(saved);
-          setDraftContent(saved.content || '');
-          await loadVaultNotes(selectedVault.path, false);
-        } catch (err) {
-          setErrorMsg(err instanceof Error ? err.message : String(err));
-        } finally {
-          setSaving(false);
-        }
-      }, [selectedVault, activeNote, draftContent, callHost, loadVaultNotes]);
-
-      const handleCreateNoteSubmit = useCallback(async () => {
-        if (!selectedVault || !newNoteName.trim()) return;
-        const cleanName = newNoteName.trim();
-        const title = cleanName.replace(/\.md$/i, '').split('/').pop() || cleanName;
-        const initialMd = `# ${title}\n\n`;
+      const createNote = useCallback(async (vaultPath, notePath, content) => {
+        if (mutationRef.current || liveRef.current.selectedVault?.path !== vaultPath) return;
+        const epoch = requestsRef.current.vault;
+        const request = ++requestsRef.current.note;
+        const edit = requestsRef.current.edit;
+        const current = () => vaultIsCurrent(vaultPath, epoch) && request === requestsRef.current.note;
+        mutationRef.current = true;
+        setNoteBusy(true);
         try {
           setErrorMsg(null);
-          const created = await callHost('notes.write', {
-            vaultPath: selectedVault.path,
-            notePath: cleanName,
-            content: initialMd,
-            mode: 'create',
-          });
+          const created = await callHost('notes.write', { vaultPath, notePath, content, mode: 'create' });
+          if (!current()) return;
+          if (edit === requestsRef.current.edit) acceptNote(created);
+          else reportError(t('studio.changedWhileOpening'));
           setCreatingNote(false);
           setNewNoteName('');
-          await loadVaultNotes(selectedVault.path, false);
-          setActiveNote(created);
-          setDraftContent(created.content || '');
           setViewMode('split');
-        } catch (err) {
-          setErrorMsg(err instanceof Error ? err.message : String(err));
+          await loadVaultNotes(vaultPath, false);
+        } catch (err) { if (current()) reportError(err); }
+        finally {
+          mutationRef.current = false;
+          if (mountedRef.current) setNoteBusy(false);
         }
-      }, [selectedVault, newNoteName, callHost, loadVaultNotes]);
+      }, [callHost, vaultIsCurrent, acceptNote, loadVaultNotes, reportError, t]);
+      const handleCreateNoteSubmit = useCallback(() => {
+        const vault = liveRef.current.selectedVault;
+        if (!vault || !newNoteName.trim()) return Promise.resolve(false);
+        const cleanName = newNoteName.trim();
+        const title = cleanName.replace(/\.md$/i, '').split('/').pop() || cleanName;
+        return requestLeave(() => createNote(vault.path, cleanName, `# ${title}\n\n`));
+      }, [newNoteName, requestLeave, createNote]);
 
       const handleDeleteNote = useCallback(async () => {
-        if (!selectedVault || !activeNote) return;
+        const { selectedVault: vault, activeNote: note } = liveRef.current;
+        if (!vault || !note || mutationRef.current || saveTaskRef.current || leaveRef.current) return;
+        if (note.vaultPath !== vault.path) { reportError(t('studio.noteMismatch')); return; }
+        const epoch = requestsRef.current.vault;
+        const request = ++requestsRef.current.note;
+        const current = () => vaultIsCurrent(note.vaultPath, epoch) && request === requestsRef.current.note;
+        mutationRef.current = true;
+        setNoteBusy(true);
         try {
-          await callHost('notes.delete', {
-            vaultPath: selectedVault.path,
-            notePath: activeNote.path,
-          });
-          setActiveNote(null);
-          setDraftContent('');
-          await loadVaultNotes(selectedVault.path, true);
-        } catch (err) {
-          setErrorMsg(err instanceof Error ? err.message : String(err));
+          await callHost('notes.delete', { vaultPath: note.vaultPath, notePath: note.path });
+          if (!current()) return;
+          acceptNote(null);
+          await loadVaultNotes(note.vaultPath, true);
+        } catch (err) { if (current()) reportError(err); }
+        finally {
+          mutationRef.current = false;
+          if (mountedRef.current) setNoteBusy(false);
         }
-      }, [selectedVault, activeNote, callHost, loadVaultNotes]);
+      }, [callHost, vaultIsCurrent, acceptNote, loadVaultNotes, reportError, t]);
 
       // Resolve [[WikiLink]] navigation inside the current vault
       const handleOpenWikiLink = useCallback(
-        async (targetName) => {
-          if (!selectedVault || !targetName) return;
+        (targetName) => {
+          const { selectedVault: vault, flatNotes: notes } = liveRef.current;
+          if (!vault || !targetName) return Promise.resolve(false);
           const clean = targetName.trim();
           const lower = clean.toLowerCase();
-          const match = flatNotes.find(
+          const match = notes.find(
             (n) =>
               n.path.toLowerCase() === lower ||
               n.path.toLowerCase() === `${lower}.md` ||
               n.title.toLowerCase() === lower ||
-              n.name.toLowerCase() === lower
+              n.name?.toLowerCase() === lower
           );
           if (match) {
-            await openNote(selectedVault.path, match.path);
-          } else {
-            // Create and open if not existing yet
-            const created = await callHost('notes.write', {
-              vaultPath: selectedVault.path,
-              notePath: clean.endsWith('.md') ? clean : `${clean}.md`,
-              content: `# ${clean}\n\n`,
-              mode: 'overwrite',
-            });
-            await loadVaultNotes(selectedVault.path, false);
-            setActiveNote(created);
-            setDraftContent(created.content || '');
+            return openNote(vault.path, match.path);
           }
+          return requestLeave(() => createNote(vault.path, /\.md$/i.test(clean) ? clean : `${clean}.md`, `# ${clean}\n\n`));
         },
-        [selectedVault, flatNotes, openNote, callHost, loadVaultNotes]
+        [openNote, requestLeave, createNote]
       );
 
       // Search handler
       useEffect(() => {
         if (!selectedVault) return undefined;
+        const epoch = requestsRef.current.vault;
+        const request = ++requestsRef.current.search;
+        let stopped = false;
         const q = searchQuery.trim();
         if (!q) {
           setSearchResults(null);
@@ -1476,28 +1735,46 @@ window.__ModuleLoader__.load({
               query: q,
               limit: 25,
             });
-            setSearchResults(Array.isArray(res?.results) ? res.results : []);
+            if (!stopped && vaultIsCurrent(selectedVault.path, epoch) && request === requestsRef.current.search) {
+              setSearchResults(Array.isArray(res?.results) ? res.results : []);
+            }
           } catch {
             // ignore
           }
         }, 220);
-        return () => clearTimeout(timer);
-      }, [selectedVault, searchQuery, callHost]);
+        return () => { stopped = true; clearTimeout(timer); };
+      }, [selectedVault, searchQuery, callHost, vaultIsCurrent]);
 
       // Send a quick prompt to the active AI session
       const sendQuickPromptToAi = useCallback(
         async (promptText) => {
           if (!promptText) return;
           setShowChat(true);
+          const target = liveRef.current;
+          const session = target.sessionRef;
+          const sessionId = target.activeSessionId;
+          const vaultPath = target.selectedVault?.path;
+          const notePath = target.activeNote?.path;
           try {
-            if (sessionRef?.binding?.session?.prompt) {
-              await sessionRef.binding.session.prompt([{ type: 'text', text: promptText }], 'queue');
+            if (!sessionId || session?.sessionId !== sessionId || !session?.binding?.session?.prompt) throw new Error(t('studio.sessionNotReady'));
+            for (;;) {
+              const current = liveRef.current;
+              if (!mountedRef.current || current.activeSessionId !== sessionId || current.selectedVault?.path !== vaultPath || current.activeNote?.path !== notePath) return;
+              const payload = refreshDesiredContext();
+              if (!payload) throw new Error(t('studio.sessionNotReady'));
+              clearTimeout(contextRef.current.timer);
+              await enqueueContext(payload);
+              if (contextMatches(getContextPayload(), payload) && contextMatches(contextRef.current.ack, payload)) break;
             }
+            if (mountedRef.current && liveRef.current.sessionRef === session) await session.binding.session.prompt([{ type: 'text', text: promptText }], 'queue');
           } catch (err) {
-            setErrorMsg(err instanceof Error ? err.message : String(err));
+            if (mountedRef.current && liveRef.current.activeSessionId === sessionId) {
+              setContextState('error');
+              reportError(err);
+            }
           }
         },
-        [sessionRef]
+        [refreshDesiredContext, enqueueContext, getContextPayload, reportError, t]
       );
 
       // Sessions belonging to the selected vault's workspace
@@ -1530,6 +1807,9 @@ window.__ModuleLoader__.load({
         },
         [chatWidth]
       );
+
+      const aiReady = Boolean(sessionRef && sessionRef.sessionId === activeSessionId && sessionVaultPath === selectedVault?.path && !sessionConnecting && !sessionError);
+      const contextSynced = contextState === 'synced' && contextMatches(contextRef.current.ack, getContextPayload());
 
       // =====================================================================
       // VIEW 1: VAULT BROWSER (when no vault is selected)
@@ -1757,6 +2037,7 @@ window.__ModuleLoader__.load({
       return h(
         'div',
         { className: 'dshObsRoot dshObsStudio', 'data-testid': 'obsidian-vault-studio' },
+        pendingLeave && h(UnsavedChangesDialog, { t, saving, error: errorMsg, onChoice: handleLeaveChoice }),
         // Top Toolbar
         h(
           'header',
@@ -1769,7 +2050,7 @@ window.__ModuleLoader__.load({
               {
                 type: 'button',
                 className: 'dshObsBtn dshObsBtnSmall',
-                onClick: () => setSelectedVault(null),
+                onClick: handleBackToVaults,
               },
               `\u2190 ${t('studio.backToVaults')}`
             ),
@@ -1842,7 +2123,7 @@ window.__ModuleLoader__.load({
                     {
                       type: 'button',
                       className: 'dshObsBtn dshObsBtnSmall dshObsBtnPrimary',
-                      disabled: saving,
+                      disabled: saving || noteBusy,
                       onClick: handleSaveNote,
                     },
                     t('studio.save')
@@ -1852,7 +2133,8 @@ window.__ModuleLoader__.load({
                   {
                     type: 'button',
                     className: 'dshObsBtn dshObsBtnSmall dshObsBtnGhost',
-                    onClick: () => handleDeleteNote,
+                    onClick: handleDeleteNote,
+                    disabled: saving || noteBusy,
                     title: t('studio.deleteNote'),
                   },
                   '\ud83d\uddd1'
@@ -1908,7 +2190,7 @@ window.__ModuleLoader__.load({
                     style: { height: '28px', fontSize: '12px' },
                     value: searchQuery,
                     placeholder: t('studio.searchPlaceholder'),
-                    onChange: (e) => setSearchQuery(e.target.value),
+                    onChange: (e) => { requestsRef.current.search++; setSearchQuery(e.target.value); },
                   }),
                   h(
                     'button',
@@ -1972,7 +2254,7 @@ window.__ModuleLoader__.load({
                             type: 'button',
                             className: 'dshObsBtnGhost',
                             style: { border: 'none', fontSize: '11px', cursor: 'pointer' },
-                            onClick: () => setSearchQuery(''),
+                            onClick: () => { requestsRef.current.search++; setSearchQuery(''); },
                           },
                           t('studio.clearSearch')
                         )
@@ -2045,8 +2327,8 @@ window.__ModuleLoader__.load({
                 h(
                   'div',
                   { className: 'dshObsSyncStatus' },
-                  h('span', { className: 'dshObsSyncDot' }),
-                  h('span', null, t('studio.contextSynced', { note: activeNote.path }))
+                  h('span', { className: 'dshObsSyncDot', style: contextSynced ? undefined : { background: contextState === 'error' ? 'var(--dsw-alias-state-error-primary)' : '#b38324' } }),
+                  h('span', { role: 'status' }, t(contextSynced ? 'studio.contextSynced' : contextState === 'error' ? 'studio.contextSyncError' : 'studio.contextSyncing', { note: activeNote.path }))
                 ),
                 h(
                   'div',
@@ -2057,6 +2339,7 @@ window.__ModuleLoader__.load({
                       {
                         type: 'button',
                         className: 'dshObsBtn dshObsBtnSmall dshObsBtnPrimary',
+                          disabled: !aiReady,
                         onClick: () =>
                           sendQuickPromptToAi(
                             t('studio.prompt.askSelection', {
@@ -2072,6 +2355,7 @@ window.__ModuleLoader__.load({
                     {
                       type: 'button',
                       className: 'dshObsBtn dshObsBtnSmall',
+                      disabled: !aiReady,
                       onClick: () =>
                         sendQuickPromptToAi(
                           t('studio.prompt.summarize', {
@@ -2087,6 +2371,7 @@ window.__ModuleLoader__.load({
                     {
                       type: 'button',
                       className: 'dshObsBtn dshObsBtnSmall',
+                      disabled: !aiReady,
                       onClick: () =>
                         sendQuickPromptToAi(
                           t('studio.prompt.polish', {
@@ -2102,6 +2387,7 @@ window.__ModuleLoader__.load({
                     {
                       type: 'button',
                       className: 'dshObsBtn dshObsBtnSmall',
+                      disabled: !aiReady,
                       onClick: () =>
                         sendQuickPromptToAi(
                           t('studio.prompt.todos', {
@@ -2153,6 +2439,7 @@ window.__ModuleLoader__.load({
                     onMouseUp: () => {
                       const sel = typeof window !== 'undefined' ? window.getSelection()?.toString() || '' : '';
                       if (sel.trim() !== selectedText.trim()) {
+                        liveRef.current.selectedText = sel.trim();
                         setSelectedText(sel.trim());
                       }
                     },
@@ -2164,7 +2451,13 @@ window.__ModuleLoader__.load({
                       h('textarea', {
                         className: 'dshObsTextarea',
                         value: draftContent,
-                        onChange: (e) => setDraftContent(e.target.value),
+                        disabled: noteBusy,
+                        onChange: (e) => {
+                          requestsRef.current.edit++;
+                          liveRef.current.draftContent = e.target.value;
+                          setDraftContent(e.target.value);
+                          setContextState('pending');
+                        },
                         onKeyDown: (e) => {
                           if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
                             e.preventDefault();
@@ -2217,7 +2510,12 @@ window.__ModuleLoader__.load({
                           className: 'dshObsSelect',
                           value: activeSessionId || '',
                           onChange: (e) => {
-                            if (e.target.value) setActiveSessionId(e.target.value);
+                            if (e.target.value) {
+                              requestsRef.current.session++;
+                              activateSession(e.target.value, selectedVault.path);
+                              setSessionConnecting(false);
+                              setSessionError(null);
+                            }
                           },
                         },
                         vaultSessions.map((s) =>
@@ -2229,14 +2527,8 @@ window.__ModuleLoader__.load({
                       {
                         type: 'button',
                         className: 'dshObsBtn dshObsBtnSmall',
-                        onClick: async () => {
-                          try {
-                            const nextId = await createNewVaultSession(selectedVault.path);
-                            if (nextId) setActiveSessionId(nextId);
-                          } catch (err) {
-                            setSessionError(err instanceof Error ? err.message : String(err));
-                          }
-                        },
+                        disabled: sessionConnecting,
+                        onClick: () => connectVaultAiSession(selectedVault, true),
                       },
                       `+ ${t('studio.newChatSession')}`
                     )
@@ -2247,7 +2539,7 @@ window.__ModuleLoader__.load({
                       {
                         type: 'button',
                         className: 'dshObsBtn dshObsBtnSmall dshObsBtnGhost',
-                        onClick: () => openSessionInMain(activeSessionId),
+                        onClick: () => requestLeave(() => openSessionInMain(activeSessionId)),
                         title: t('studio.openMainChat'),
                       },
                       '\u2197'
@@ -2300,7 +2592,7 @@ window.__ModuleLoader__.load({
                           t('studio.retrySession')
                         )
                       )
-                    : sessionRef && SessionProvider
+                    : aiReady && SessionProvider
                     ? h(
                         SessionProvider,
                         { session: sessionRef },

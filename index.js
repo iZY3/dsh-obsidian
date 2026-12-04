@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 
 export const name = 'dsh-obsidian';
 
@@ -149,7 +150,8 @@ function resolveSafeNotePath(vaultPath, notePath, ensureMdExtension = false) {
   if (relative === '' || relative.startsWith('..') || path.isAbsolute(relative)) {
     throw new Error(`Invalid note path outside vault boundary: ${notePath}`);
   }
-  const topSegment = relative.split(/[/\\]/)[0];
+  const firstSegment = relative.split(/[/\\]/)[0];
+  const topSegment = process.platform === 'win32' ? firstSegment.toLowerCase() : firstSegment;
   if (topSegment === '.obsidian' || topSegment === '.git') {
     throw new Error(`Access to protected directory "${topSegment}" is not allowed.`);
   }
@@ -228,7 +230,7 @@ async function summarizeVaultDirectory(vaultPath) {
 function createObsidianService(ctx, initialConfig) {
   let revision = 1;
   const activeContexts = new Map(); // sessionId -> active context
-  let globalActiveContext = null;
+  let lastActiveContext = null; // Diagnostic status only; prompts must use their own session.
 
   const bumpRevision = () => {
     revision += 1;
@@ -519,40 +521,40 @@ function createObsidianService(ctx, initialConfig) {
       throw new Error('Note content must be a string.');
     }
     const { vaultRoot, resolvedPath, relativePath } = resolveSafeNotePath(vaultPath, notePath, true);
-    await fsp.mkdir(path.dirname(resolvedPath), { recursive: true });
-
     let finalContent = content;
-    if (mode === 'create') {
-      const exists = await fsp
-        .stat(resolvedPath)
-        .then(() => true)
-        .catch(() => false);
-      if (exists) {
-        throw new Error(`Note already exists: ${relativePath}`);
-      }
-    } else if (mode === 'append') {
+    if (mode === 'append') {
       let existing = '';
       try {
         existing = await fsp.readFile(resolvedPath, 'utf8');
-      } catch {
-        existing = '';
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
       }
       const sep = existing.length > 0 && !existing.endsWith('\n') ? '\n\n' : existing.length > 0 ? '\n' : '';
       finalContent = `${existing}${sep}${content}`;
     }
 
-    await fsp.writeFile(resolvedPath, finalContent, 'utf8');
+    if (Buffer.byteLength(finalContent, 'utf8') > MAX_NOTE_BYTES) {
+      throw new Error(`Note exceeds maximum writable size (2 MiB): ${relativePath}`);
+    }
+    await fsp.mkdir(path.dirname(resolvedPath), { recursive: true });
+    try {
+      await fsp.writeFile(resolvedPath, finalContent, { encoding: 'utf8', flag: mode === 'create' ? 'wx' : 'w' });
+    } catch (error) {
+      if (error.code === 'EEXIST' && mode === 'create') throw new Error(`Note already exists: ${relativePath}`);
+      throw error;
+    }
     bumpRevision();
 
     // Update cached active context if this note is currently active
     if (
-      globalActiveContext &&
-      normalizeVaultKey(globalActiveContext.vaultPath) === normalizeVaultKey(vaultRoot) &&
-      globalActiveContext.notePath === relativePath
+      lastActiveContext &&
+      normalizeVaultKey(lastActiveContext.vaultPath) === normalizeVaultKey(vaultRoot) &&
+      lastActiveContext.notePath === relativePath
     ) {
-      globalActiveContext = {
-        ...globalActiveContext,
+      lastActiveContext = {
+        ...lastActiveContext,
         noteContent: finalContent,
+        frontmatter: parseNoteMetadata(finalContent).frontmatter,
         updatedAt: Date.now(),
       };
     }
@@ -564,6 +566,7 @@ function createObsidianService(ctx, initialConfig) {
         activeContexts.set(sid, {
           ...ctxItem,
           noteContent: finalContent,
+          frontmatter: parseNoteMetadata(finalContent).frontmatter,
           updatedAt: Date.now(),
         });
       }
@@ -578,20 +581,27 @@ function createObsidianService(ctx, initialConfig) {
     if (!stat || !stat.isFile()) {
       throw new Error(`Note not found: ${relativePath}`);
     }
-    const trashPath = path.join(vaultRoot, '.trash', relativePath);
-    await fsp.mkdir(path.dirname(trashPath), { recursive: true });
-    try {
-      await fsp.rename(resolvedPath, trashPath);
-    } catch {
-      await fsp.copyFile(resolvedPath, trashPath);
-      await fsp.unlink(resolvedPath);
+    const parsed = path.parse(relativePath);
+    let trashRelative = relativePath;
+    await fsp.mkdir(path.join(vaultRoot, '.trash', parsed.dir), { recursive: true });
+    for (;;) {
+      const trashPath = path.join(vaultRoot, '.trash', trashRelative);
+      try {
+        // Never replace an earlier deleted version, including concurrent deletes.
+        await fsp.copyFile(resolvedPath, trashPath, fs.constants.COPYFILE_EXCL);
+        break;
+      } catch (error) {
+        if (error.code !== 'EEXIST') throw error;
+        trashRelative = path.join(parsed.dir, `${parsed.name}.${Date.now()}-${randomUUID()}${parsed.ext}`);
+      }
     }
+    await fsp.unlink(resolvedPath);
     bumpRevision();
     return {
       deleted: true,
       vaultPath: vaultRoot,
       path: relativePath,
-      trashedTo: `.trash/${relativePath}`,
+      trashedTo: `.trash/${trashRelative.replace(/\\/g, '/')}`,
       revision,
     };
   }
@@ -659,9 +669,12 @@ function createObsidianService(ctx, initialConfig) {
       selectedText,
     } = payload || {};
 
+    if (typeof sessionId !== 'string' || !sessionId.trim()) {
+      throw new Error('Session id is required for active context synchronization.');
+    }
     if (!vaultPath) {
-      if (sessionId) activeContexts.delete(sessionId);
-      globalActiveContext = null;
+      activeContexts.delete(sessionId);
+      if (lastActiveContext?.sessionId === sessionId) lastActiveContext = null;
       return { synced: true, activeContext: null, revision };
     }
 
@@ -694,7 +707,7 @@ function createObsidianService(ctx, initialConfig) {
     if (sessionId) {
       activeContexts.set(sessionId, record);
     }
-    globalActiveContext = record;
+    lastActiveContext = record;
 
     return {
       synced: true,
@@ -711,21 +724,21 @@ function createObsidianService(ctx, initialConfig) {
     };
   }
 
-  function getActiveContextForPrompt() {
-    return globalActiveContext;
+  function getActiveContextForPrompt(sessionId) {
+    return activeContexts.get(sessionId) ?? null;
   }
 
   function getStatus() {
     return {
       revision,
-      activeContext: globalActiveContext
+      activeContext: lastActiveContext
         ? {
-            sessionId: globalActiveContext.sessionId,
-            vaultPath: globalActiveContext.vaultPath,
-            vaultName: globalActiveContext.vaultName,
-            notePath: globalActiveContext.notePath,
-            noteTitle: globalActiveContext.noteTitle,
-            updatedAt: globalActiveContext.updatedAt,
+            sessionId: lastActiveContext.sessionId,
+            vaultPath: lastActiveContext.vaultPath,
+            vaultName: lastActiveContext.vaultName,
+            notePath: lastActiveContext.notePath,
+            noteTitle: lastActiveContext.noteTitle,
+            updatedAt: lastActiveContext.updatedAt,
           }
         : null,
     };
@@ -1042,8 +1055,9 @@ export function apply(ctx, config = {}) {
         promptCtx.systemPrompt.context({
           name: 'obsidian:active-context',
           order: 650,
-          text: () => {
-            const active = service.getActiveContextForPrompt();
+          interpolate: false,
+          text: ({ agent } = {}) => {
+            const active = service.getActiveContextForPrompt(agent?.session?.id);
             if (!active || !active.vaultPath) return '';
             const lines = [
               '<obsidian-active-context>',
