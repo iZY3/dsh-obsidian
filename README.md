@@ -98,28 +98,43 @@ npm test
 
 发布前可用 `npm pack --dry-run` 核对将被打包的文件（当前为 9 个文件、约 36 kB）。
 
-### 方式一：本地手动发布
+### 方式一：交给 GitHub Actions 全自动发布（推荐）
+
+仓库内置 [.github/workflows/publish.yml](.github/workflows/publish.yml)：推送 `v*` 标签时自动**跑测试 → 校验标签与 `package.json` 版本一致 → 校验打包清单 → 发布到 npm（带 provenance）→ 回读 npm 元信息**。连同**首次发布**也无需在本地输入 OTP。
+
+**一次性准备**（约 2 分钟）：
+
+1. 打开 https://www.npmjs.com/settings/~/tokens → **Generate New Token** → **Granular Access Token**
+2. 权限选 **Read and write**，Packages 选 `All packages`，**务必勾选 `Bypass 2FA`**
+3. GitHub 仓库 → **Settings → Secrets and variables → Actions** → **New repository secret**
+   - Name: `NPM_TOKEN`
+   - Secret: 上一步的 token
+
+**之后每次发版只需两步**：
 
 ```sh
-npm login                                  # 登录 npm 账号（需要 2FA / 浏览器确认）
-npm publish --access public                # 或加 --provenance 生成来源证明
+# 1. 改 package.json 的 version（例如 1.0.1），提交并推送
+git commit -am "chore: release v1.0.1"
+git push origin main
+
+# 2. 打标签并推送（标签必须与 version 一致，否则工作流会报错并停止）
+git tag v1.0.1
+git push origin v1.0.1
+```
+
+也可以在 **Actions → Publish to npm → Run workflow** 手动触发，勾选 `dry-run` 先演练一次（不会真正发布）。
+
+> 进阶：如果不想保存 token，可在 **npm 包设置 → Trusted Publisher** 中绑定本仓库与 `publish.yml`，然后删除 `NPM_TOKEN` Secret，工作流会自动改用 OIDC 发布。注意：Trusted Publisher 只能为**已存在于 npm 的包**配置，所以首次发布仍需 token 或手动。若两种方式都未配置，工作流会在发布步骤失败并给出提示。
+
+### 方式二：本地手动发布
+
+```sh
+npm login                                  # 登录 npm 账号
+npm publish --access public --otp=<6位验证码>   # 账号开启 2FA 时必须带 OTP
 npm view dsh-obsidian-studio version       # 核验已发布的版本
 ```
 
-### 方式二：GitHub Actions 自动发布（推荐）
-
-仓库已内置 [.github/workflows/publish.yml](.github/workflows/publish.yml)：推送 `v*` 标签时自动运行测试、校验打包文件并发布到 npm。
-
-1. 在 npm 账号设置中创建 **Granular Access Token**（Read and write 权限，建议勾选 *bypass 2FA*）。
-2. 在 GitHub 仓库 **Settings → Secrets and variables → Actions** 中新增 Secret：`NPM_TOKEN`。
-3. 打标签并推送即可触发发布：
-
-```sh
-git tag v1.0.0
-git push origin v1.0.0
-```
-
-也可以在 **Actions → Publish to npm → Run workflow** 中手动触发，并勾选 `dry-run` 先做一次演练。
+> 若持续返回 `403 ... Two-factor authentication or granular access token with bypass 2fa enabled is required`，说明用的是不支持 OTP 的 2FA 方式，请改用「方式一」里勾选了 **Bypass 2FA** 的 token。
 
 > 发布后，`dsh-obsidian-studio` 即可在 DSH 的「插件 → 添加插件」中按包名直接安装，也可被插件市场索引 `market-index.json` 收录展示。
 
