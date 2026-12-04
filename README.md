@@ -92,6 +92,39 @@ npm test
 
 `context.sync` RPC 的设置和清理请求均须携带 `sessionId`；清理时发送 `{ "sessionId": "目标会话", "vaultPath": null }`，仅移除该会话的上下文。
 
+---
+
+## 📤 发布到 npm（维护者）
+
+发布前可用 `npm pack --dry-run` 核对将被打包的文件（当前为 9 个文件、约 36 kB）。
+
+### 方式一：本地手动发布
+
+```sh
+npm login                                  # 登录 npm 账号（需要 2FA / 浏览器确认）
+npm publish --access public                # 或加 --provenance 生成来源证明
+npm view dsh-obsidian-studio version       # 核验已发布的版本
+```
+
+### 方式二：GitHub Actions 自动发布（推荐）
+
+仓库已内置 [.github/workflows/publish.yml](.github/workflows/publish.yml)：推送 `v*` 标签时自动运行测试、校验打包文件并发布到 npm。
+
+1. 在 npm 账号设置中创建 **Granular Access Token**（Read and write 权限，建议勾选 *bypass 2FA*）。
+2. 在 GitHub 仓库 **Settings → Secrets and variables → Actions** 中新增 Secret：`NPM_TOKEN`。
+3. 打标签并推送即可触发发布：
+
+```sh
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+也可以在 **Actions → Publish to npm → Run workflow** 中手动触发，并勾选 `dry-run` 先做一次演练。
+
+> 发布后，`dsh-obsidian-studio` 即可在 DSH 的「插件 → 添加插件」中按包名直接安装，也可被插件市场索引 `market-index.json` 收录展示。
+
+---
+
 ## 📄 开源协议 (License)
 
 [MIT](./LICENSE)
