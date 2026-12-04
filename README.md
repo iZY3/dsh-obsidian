@@ -124,7 +124,15 @@ git push origin v1.0.1
 
 也可以在 **Actions → Publish to npm → Run workflow** 手动触发，勾选 `dry-run` 先演练一次（不会真正发布）。
 
-> 进阶：如果不想保存 token，可在 **npm 包设置 → Trusted Publisher** 中绑定本仓库与 `publish.yml`，然后删除 `NPM_TOKEN` Secret，工作流会自动改用 OIDC 发布。注意：Trusted Publisher 只能为**已存在于 npm 的包**配置，所以首次发布仍需 token 或手动。若两种方式都未配置，工作流会在发布步骤失败并给出提示。
+> 进阶：如果不想保存 token，可在 **npm 包设置 → Trusted Publisher** 中绑定本仓库与 `publish.yml`，然后删除 `NPM_TOKEN` Secret，工作流会自动改用 OIDC 发布。注意：Trusted Publisher 只能为**已存在于 npm 的包**配置，所以首次发布仍需 token 或手动。
+
+#### ⚠️ 关于 npm「分阶段发布（Staged publishing）」
+
+npm 现在对「绕过 2FA 的 token」限制直接发布：用这类 token 发布时，npm 会**先放一个 `0.0.0-stage` 占位版本**，真正的版本进入待审批状态，**需要维护者在 npm 网页上用 2FA 批准后才会正式上线**。
+
+- 首次发布后若 `npm view dsh-obsidian-studio version` 显示 `0.0.0-stage`，属正常现象；
+- 打开 https://www.npmjs.com/package/dsh-obsidian-studio → **Staged publishes** → **Approve**（或本地 `npm stage list` 找到 stage id 后 `npm stage approve <stage-id>`）；
+- 批准后工作流末尾的校验步骤会显示 `✅ ... is live`；未批准时它只会给出 `::warning::`，不会把发布流程标红。
 
 ### 方式二：本地手动发布
 

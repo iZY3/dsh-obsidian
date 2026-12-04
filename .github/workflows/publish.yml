@@ -85,5 +85,20 @@ jobs:
         shell: bash
         run: |
           version="$(node -p "require('./package.json').version")"
-          echo "published: dsh-obsidian-studio@$version"
-          npm view "dsh-obsidian-studio@$version" version dist.fileCount
+          for attempt in 1 2 3 4 5 6; do
+            live="$(npm view "dsh-obsidian-studio@$version" version 2>/dev/null || true)"
+            if [ "$live" = "$version" ]; then
+              echo "✅ dsh-obsidian-studio@$version is live on npm"
+              npm view "dsh-obsidian-studio@$version" dist.fileCount dist.tarball
+              exit 0
+            fi
+            echo "attempt $attempt: dsh-obsidian-studio@$version not visible yet (registry propagation or staged release)"
+            sleep 10
+          done
+          latest="$(npm view dsh-obsidian-studio dist-tags.latest 2>/dev/null || true)"
+          if [ "$latest" = "0.0.0-stage" ]; then
+            echo "::warning::npm staged this release behind the 0.0.0-stage placeholder. Approve it at https://www.npmjs.com/package/dsh-obsidian-studio → Staged publishes (2FA required), or run: npm stage list && npm stage approve <stage-id>"
+            exit 0
+          fi
+          echo "::error::dsh-obsidian-studio@$version is not visible after retries (latest=${latest})"
+          exit 1
